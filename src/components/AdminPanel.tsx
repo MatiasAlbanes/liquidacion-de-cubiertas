@@ -266,14 +266,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onNotify }) => {
               id="admin-pin"
               type="password"
               className="text-input"
-              placeholder="Ingresá el PIN del administrador"
+              placeholder="Ingresá la clave de administrador"
               value={pinInput}
               onChange={(e) => setPinInput(e.target.value)}
               required
             />
-            <span style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
-              PIN inicial por defecto: <code className="mono">admin1234</code>
-            </span>
           </div>
 
           <button type="submit" className="btn-primary">

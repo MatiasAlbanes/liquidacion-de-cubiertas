@@ -1,4 +1,5 @@
 import express from 'express';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -7,14 +8,29 @@ import { INITIAL_PRODUCTS, INITIAL_SALES } from './seed.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3001);
-const ADMIN_PIN = process.env.ADMIN_PIN || 'admin1234';
+const DEFAULT_ADMIN_PIN_SHA256 =
+  '325a5d1c7b26344cd7cf7a134bf36e16ec56cd35d0f007dca0c146e95003b6fc';
+
+function isValidAdminPin(candidate) {
+  if (typeof candidate !== 'string' || !candidate) return false;
+  if (process.env.ADMIN_PIN) {
+    const a = Buffer.from(candidate, 'utf8');
+    const b = Buffer.from(process.env.ADMIN_PIN, 'utf8');
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  }
+  const digest = crypto.createHash('sha256').update(candidate, 'utf8').digest('hex');
+  return crypto.timingSafeEqual(
+    Buffer.from(digest, 'hex'),
+    Buffer.from(DEFAULT_ADMIN_PIN_SHA256, 'hex')
+  );
+}
 
 const app = express();
 app.use(express.json());
 
 function requireAdmin(req, res, next) {
   const pin = req.header('x-admin-pin');
-  if (pin !== ADMIN_PIN) {
+  if (!isValidAdminPin(pin)) {
     return res.status(401).json({ error: 'PIN de administrador inválido.' });
   }
   return next();
@@ -135,7 +151,7 @@ app.post('/api/cart/validate', async (req, res) => {
 // Admin auth verification
 app.post('/api/admin/auth', (req, res) => {
   const { pin } = req.body || {};
-  if (pin !== ADMIN_PIN) {
+  if (!isValidAdminPin(pin)) {
     return res.status(401).json({ error: 'Clave incorrecta.' });
   }
   return res.json({ authenticated: true });

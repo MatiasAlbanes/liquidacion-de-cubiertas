@@ -12,7 +12,7 @@ Catálogo web de neumáticos en liquidación con carrito persistente, ficha téc
 - Ficha desplegable al hacer clic en cada cubierta con especificaciones, dimensiones en mm y vehículos compatibles.
 - Carrito de compras persistente en `localStorage` con control de cantidades contra stock disponible.
 - Resumen del pedido y envío directo por WhatsApp con vista previa y botón de copiado (sin pagos online; enviar el mensaje no descuenta stock).
-- Panel privado de administración (`#admin`, clave inicial `admin1234`) para editar stock, precios y registrar ventas confirmadas.
+- Panel privado de administración (`#admin`) protegido con clave para editar stock, precios y registrar ventas confirmadas.
 
 ## Desarrollo local
 

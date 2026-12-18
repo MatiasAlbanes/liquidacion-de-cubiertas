@@ -106,6 +106,24 @@ export function subscribeInventoryBroadcast(onChange: () => void): () => void {
   }
 }
 
+const ADMIN_PIN_SHA256 =
+  '325a5d1c7b26344cd7cf7a134bf36e16ec56cd35d0f007dca0c146e95003b6fc';
+
+async function sha256Hex(value: string): Promise<string> {
+  const bytes = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function assertLocalAdminPin(pin: string): Promise<void> {
+  const hash = await sha256Hex(pin);
+  if (hash !== ADMIN_PIN_SHA256) {
+    throw new Error('Clave incorrecta.');
+  }
+}
+
 class ApiUnavailableError extends Error {
   constructor() {
     super('API_UNAVAILABLE');
@@ -189,7 +207,8 @@ export const inventoryApi = {
       return true;
     } catch (err) {
       if (isApiOfflineError(err)) {
-        return pin === 'admin1234';
+        await assertLocalAdminPin(pin);
+        return true;
       }
       throw err;
     }
@@ -203,6 +222,7 @@ export const inventoryApi = {
       });
     } catch (err) {
       if (isApiOfflineError(err)) {
+        await assertLocalAdminPin(pin);
         return {
           updatedAt: new Date().toISOString(),
           products: getLocalProducts(),
@@ -228,6 +248,7 @@ export const inventoryApi = {
       return data.product;
     } catch (err) {
       if (isApiOfflineError(err)) {
+        await assertLocalAdminPin(pin);
         const products = getLocalProducts();
         const target = products.find((p) => p.id === id);
         if (!target) throw new Error('Neumático no encontrado.');
@@ -264,6 +285,7 @@ export const inventoryApi = {
       return data.product;
     } catch (err) {
       if (isApiOfflineError(err)) {
+        await assertLocalAdminPin(pin);
         const products = getLocalProducts();
         const rim = payload.size.match(/R\d+/i)?.[0]?.toUpperCase() ?? 'R15';
         const created: TireProduct = {
@@ -311,6 +333,7 @@ export const inventoryApi = {
       return data;
     } catch (err) {
       if (isApiOfflineError(err)) {
+        await assertLocalAdminPin(pin);
         const products = getLocalProducts();
         const byId = new Map(products.map((p) => [p.id, p]));
         for (const item of payload.items) {
@@ -367,6 +390,7 @@ export const inventoryApi = {
       return data;
     } catch (err) {
       if (isApiOfflineError(err)) {
+        await assertLocalAdminPin(pin);
         const seeded = FALLBACK_PRODUCTS.map((p) => ({ ...p }));
         saveLocalProducts(seeded);
         saveLocalSales([]);
