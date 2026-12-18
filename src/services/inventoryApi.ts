@@ -12,7 +12,7 @@ import {
 } from '../utils/priceAdjustment';
 import { FALLBACK_PRODUCTS, FALLBACK_SALES } from '../data/fallbackSeed';
 
-const LOCAL_PRODUCTS_KEY = 'lc_fallback_products_v1';
+const LOCAL_PRODUCTS_KEY = 'lc_fallback_products_v2';
 const LOCAL_SALES_KEY = 'lc_fallback_sales_v1';
 const CHANNEL_NAME = 'lc_inventory_sync';
 
