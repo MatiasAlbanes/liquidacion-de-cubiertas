@@ -1,0 +1,9 @@
+node_modules/
+dist/
+server/data/
+.agents/
+.gemini/
+*.tsbuildinfo
+.env
+.DS_Store
+*.log

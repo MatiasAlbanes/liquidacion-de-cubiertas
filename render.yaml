@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: liquidacion-de-cubiertas
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: ADMIN_PIN
+        value: admin1234
