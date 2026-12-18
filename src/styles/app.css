@@ -1599,6 +1599,66 @@ button:disabled {
   gap: var(--sp-5);
 }
 
+.admin-summary-strip {
+  display: grid;
+  grid-template-columns: 1fr;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+  background-color: var(--bg-surface);
+  margin-bottom: var(--sp-5);
+  overflow: hidden;
+}
+
+@media (min-width: 720px) {
+  .admin-summary-strip {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+.admin-summary-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.admin-summary-cell:last-child {
+  border-bottom: 0;
+}
+
+@media (min-width: 720px) {
+  .admin-summary-cell {
+    border-bottom: 0;
+    border-right: 1px solid var(--border-subtle);
+  }
+
+  .admin-summary-cell:last-child {
+    border-right: 0;
+  }
+}
+
+.admin-summary-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-muted);
+}
+
+.admin-summary-value {
+  font-size: 1.38rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ink-primary);
+  line-height: 1.15;
+}
+
+.admin-summary-meta {
+  font-size: 0.78rem;
+  color: var(--ink-secondary);
+}
+
 .admin-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -1636,7 +1696,7 @@ button:disabled {
 .data-table {
   width: 100%;
   border-collapse: collapse;
-  min-width: 680px;
+  min-width: 760px;
   font-size: 0.88rem;
 }
 
@@ -1648,6 +1708,12 @@ button:disabled {
   vertical-align: middle;
 }
 
+.data-table th.num-col,
+.data-table td.num-col {
+  text-align: right;
+  white-space: nowrap;
+}
+
 .data-table th {
   background-color: var(--bg-subtle);
   font-size: 0.74rem;
@@ -1657,8 +1723,16 @@ button:disabled {
   color: var(--ink-secondary);
 }
 
-.data-table tr:last-child td {
+.data-table tbody tr:last-child td {
   border-bottom: 0;
+}
+
+.data-table tfoot td {
+  background-color: var(--bg-subtle);
+  border-top: 2px solid var(--border-strong);
+  border-bottom: 0;
+  font-size: 0.9rem;
+  color: var(--ink-primary);
 }
 
 .inline-num-input {

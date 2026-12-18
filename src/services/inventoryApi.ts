@@ -392,10 +392,14 @@ export const inventoryApi = {
       if (isApiOfflineError(err)) {
         await assertLocalAdminPin(pin);
         const seeded = FALLBACK_PRODUCTS.map((p) => ({ ...p }));
+        const seededSales = FALLBACK_SALES.map((s) => ({
+          ...s,
+          items: s.items.map((i) => ({ ...i })),
+        }));
         saveLocalProducts(seeded);
-        saveLocalSales([]);
+        saveLocalSales(seededSales);
         broadcastInventoryChange();
-        return { products: seeded, sales: [] };
+        return { products: seeded, sales: seededSales };
       }
       throw err;
     }

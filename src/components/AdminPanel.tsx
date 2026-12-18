@@ -223,8 +223,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onNotify }) => {
     }
   };
 
-  const handleResetDemo = async () => {
-    if (!window.confirm('¿Restablecer el inventario y ventas de demostración?')) return;
+  const handleResetInventory = async () => {
+    if (!window.confirm('¿Restablecer el inventario y las ventas a los valores iniciales de la planilla?')) {
+      return;
+    }
     try {
       await inventoryApi.resetDemoCatalog(pin);
       await loadOverview(pin);
@@ -233,6 +235,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onNotify }) => {
       onNotify(err instanceof Error ? err.message : 'Error al restablecer.');
     }
   };
+
+  const totalStockUnits = products.reduce((sum, p) => sum + Math.max(0, p.stock), 0);
+  const inStockModels = products.filter((p) => p.stock > 0).length;
+  const outOfStockModels = products.length - inStockModels;
+  const totalInventoryValue = products.reduce(
+    (sum, p) => sum + Math.max(0, p.stock) * p.price,
+    0
+  );
+  const totalSoldUnits = sales.reduce(
+    (sum, sale) => sum + sale.items.reduce((acc, item) => acc + item.quantity, 0),
+    0
+  );
+  const totalSoldValue = sales.reduce((sum, sale) => sum + sale.total, 0);
 
   if (!authenticated) {
     return (
@@ -295,14 +310,38 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onNotify }) => {
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-          <button type="button" className="btn-ghost-sm" onClick={handleResetDemo}>
+          <button type="button" className="btn-ghost-sm" onClick={handleResetInventory}>
             <RotateCcw size={14} aria-hidden="true" />
-            Restablecer demo
+            Restablecer inventario
           </button>
           <button type="button" className="btn-ghost-sm" onClick={handleLogout}>
             <LogOut size={14} aria-hidden="true" />
             Cerrar sesión
           </button>
+        </div>
+      </div>
+
+      <div className="admin-summary-strip" aria-label="Resumen del inventario">
+        <div className="admin-summary-cell">
+          <span className="admin-summary-label">Cubiertas en stock</span>
+          <strong className="admin-summary-value mono">{totalStockUnits} u.</strong>
+          <span className="admin-summary-meta">
+            {inStockModels} modelos con stock · {outOfStockModels} sin stock ({products.length} en
+            lista)
+          </span>
+        </div>
+        <div className="admin-summary-cell">
+          <span className="admin-summary-label">Valor del stock</span>
+          <strong className="admin-summary-value mono">{formatARS(totalInventoryValue)}</strong>
+          <span className="admin-summary-meta">Valuación a precio de liquidación</span>
+        </div>
+        <div className="admin-summary-cell">
+          <span className="admin-summary-label">Vendidas registradas</span>
+          <strong className="admin-summary-value mono">{totalSoldUnits} u.</strong>
+          <span className="admin-summary-meta">
+            {formatARS(totalSoldValue)} en {sales.length}{' '}
+            {sales.length === 1 ? 'registro' : 'registros'}
+          </span>
         </div>
       </div>
 
@@ -315,7 +354,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onNotify }) => {
           onClick={() => setActiveTab('inventory')}
         >
           <Package size={16} aria-hidden="true" />
-          Inventario ({products.length})
+          Inventario ({totalStockUnits} u.)
         </button>
         <button
           type="button"
@@ -325,7 +364,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onNotify }) => {
           onClick={() => setActiveTab('register-sale')}
         >
           <CheckCircle2 size={16} aria-hidden="true" />
-          Registrar Venta (Descuenta Stock)
+          Registrar venta
         </button>
         <button
           type="button"
@@ -335,7 +374,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onNotify }) => {
           onClick={() => setActiveTab('sales-history')}
         >
           <Receipt size={16} aria-hidden="true" />
-          Ventas Registradas ({sales.length})
+          Ventas ({totalSoldUnits} u.)
         </button>
       </div>
 
@@ -466,7 +505,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onNotify }) => {
                   <th>Marca y Modelo</th>
                   <th>Medida</th>
                   <th>Precio unitario ($)</th>
-                  <th>Stock disponible</th>
+                  <th>Stock</th>
+                  <th className="num-col">Subtotal</th>
                   <th>Estado</th>
                   <th>Acción</th>
                 </tr>
@@ -480,14 +520,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onNotify }) => {
                   const dirty =
                     Number(draft.stock) !== product.stock ||
                     Number(draft.price) !== product.price;
+                  const rowSubtotal = Math.max(0, product.stock) * product.price;
 
                   return (
                     <tr key={product.id}>
                       <td>
                         <strong>{product.brand}</strong>
-                        <div style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
-                          {product.model}
-                        </div>
+                        {product.model && (
+                          <div style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
+                            {product.model}
+                          </div>
+                        )}
                       </td>
                       <td>
                         <strong className="mono">{product.size}</strong>
@@ -523,6 +566,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onNotify }) => {
                           }
                         />
                       </td>
+                      <td className="mono num-col">
+                        <strong>{formatARS(rowSubtotal)}</strong>
+                      </td>
                       <td>
                         <span
                           className={`stock-chip ${
@@ -547,6 +593,22 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onNotify }) => {
                   );
                 })}
               </tbody>
+              <tfoot>
+                <tr>
+                  <td colSpan={3}>
+                    <strong>
+                      Total inventario ({products.length} modelos · {inStockModels} con stock)
+                    </strong>
+                  </td>
+                  <td className="mono">
+                    <strong>{totalStockUnits} u.</strong>
+                  </td>
+                  <td className="mono num-col">
+                    <strong>{formatARS(totalInventoryValue)}</strong>
+                  </td>
+                  <td colSpan={2} />
+                </tr>
+              </tfoot>
             </table>
           </div>
           {loading && <p style={{ fontSize: '0.84rem' }}>Sincronizando inventario...</p>}
@@ -721,38 +783,61 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onNotify }) => {
                     <th>Fecha</th>
                     <th>Cliente</th>
                     <th>Detalle</th>
-                    <th>Total</th>
+                    <th className="num-col">Unidades</th>
+                    <th className="num-col">Total</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {sales.map((sale) => (
-                    <tr key={sale.id}>
-                      <td className="mono">
-                        <strong>{sale.id}</strong>
-                      </td>
-                      <td>{formatDateTime(sale.createdAt)}</td>
-                      <td>
-                        <strong>{sale.customerName}</strong>
-                        {sale.notes && (
-                          <div style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
-                            {sale.notes}
-                          </div>
-                        )}
-                      </td>
-                      <td>
-                        {sale.items.map((item, idx) => (
-                          <div key={`${sale.id}-${idx}`}>
-                            <span className="mono">{item.quantity}×</span> {item.brand} {item.size}{' '}
-                            ({formatARS(item.unitPrice)})
-                          </div>
-                        ))}
-                      </td>
-                      <td className="mono">
-                        <strong>{formatARS(sale.total)}</strong>
-                      </td>
-                    </tr>
-                  ))}
+                  {sales.map((sale) => {
+                    const saleUnits = sale.items.reduce((acc, item) => acc + item.quantity, 0);
+                    return (
+                      <tr key={sale.id}>
+                        <td className="mono">
+                          <strong>{sale.id}</strong>
+                        </td>
+                        <td>{formatDateTime(sale.createdAt)}</td>
+                        <td>
+                          <strong>{sale.customerName}</strong>
+                          {sale.notes && (
+                            <div style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
+                              {sale.notes}
+                            </div>
+                          )}
+                        </td>
+                        <td>
+                          {sale.items.map((item, idx) => (
+                            <div key={`${sale.id}-${idx}`}>
+                              <span className="mono">{item.quantity}×</span> {item.brand}{' '}
+                              {item.size} ({formatARS(item.unitPrice)})
+                            </div>
+                          ))}
+                        </td>
+                        <td className="mono num-col">
+                          <strong>{saleUnits} u.</strong>
+                        </td>
+                        <td className="mono num-col">
+                          <strong>{formatARS(sale.total)}</strong>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
+                <tfoot>
+                  <tr>
+                    <td colSpan={4}>
+                      <strong>
+                        Total vendido ({sales.length}{' '}
+                        {sales.length === 1 ? 'registro' : 'registros'})
+                      </strong>
+                    </td>
+                    <td className="mono num-col">
+                      <strong>{totalSoldUnits} u.</strong>
+                    </td>
+                    <td className="mono num-col">
+                      <strong>{formatARS(totalSoldValue)}</strong>
+                    </td>
+                  </tr>
+                </tfoot>
               </table>
             </div>
           )}
