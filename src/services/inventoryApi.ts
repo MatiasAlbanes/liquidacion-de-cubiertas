@@ -5,6 +5,11 @@ import type {
   TireProduct,
 } from '../types/catalog';
 import { reconcileCartWithInventory } from '../utils/cartValidation';
+import {
+  calculateAdjustedPrice,
+  isValidAdjustmentPercentage,
+  type PriceRoundStep,
+} from '../utils/priceAdjustment';
 import { FALLBACK_PRODUCTS, FALLBACK_SALES } from '../data/fallbackSeed';
 
 const LOCAL_PRODUCTS_KEY = 'lc_fallback_products_v1';
@@ -256,6 +261,61 @@ export const inventoryApi = {
         saveLocalProducts(products);
         broadcastInventoryChange();
         return target;
+      }
+      throw err;
+    }
+  },
+
+  async adjustPricesByPercentage(
+    pin: string,
+    payload: {
+      percentage: number;
+      brand?: string;
+      roundTo?: PriceRoundStep;
+    }
+  ): Promise<{ updatedCount: number; products: TireProduct[] }> {
+    const roundTo: PriceRoundStep = payload.roundTo ?? 1000;
+    try {
+      const data = await fetchJson<{ updatedCount: number; products: TireProduct[] }>(
+        '/api/admin/prices/adjust',
+        {
+          method: 'POST',
+          headers: { 'x-admin-pin': pin },
+          body: JSON.stringify({
+            percentage: payload.percentage,
+            brand: payload.brand ?? 'ALL',
+            roundTo,
+          }),
+        }
+      );
+      broadcastInventoryChange();
+      return data;
+    } catch (err) {
+      if (isApiOfflineError(err)) {
+        await assertLocalAdminPin(pin);
+        if (!isValidAdjustmentPercentage(payload.percentage)) {
+          throw new Error('Ingresá un porcentaje válido distinto de 0 (entre -89% y +500%).');
+        }
+        const products = getLocalProducts();
+        const now = new Date().toISOString();
+        const targetBrand =
+          payload.brand && payload.brand.toUpperCase() !== 'ALL'
+            ? payload.brand.trim().toLowerCase()
+            : null;
+        let updatedCount = 0;
+
+        for (const product of products) {
+          if (targetBrand && product.brand.toLowerCase() !== targetBrand) {
+            continue;
+          }
+          product.price = calculateAdjustedPrice(product.price, payload.percentage, roundTo);
+          product.updatedAt = now;
+          updatedCount += 1;
+        }
+
+        saveLocalProducts(products);
+        broadcastInventoryChange();
+        return { updatedCount, products };
       }
       throw err;
     }

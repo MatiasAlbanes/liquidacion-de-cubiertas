@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Lock,
   LogOut,
   Package,
+  Percent,
   Plus,
   Receipt,
   RotateCcw,
@@ -14,6 +15,11 @@ import type { SaleRecord, TireProduct } from '../types/catalog';
 import { inventoryApi } from '../services/inventoryApi';
 import { useInventory } from '../context/InventoryContext';
 import { formatARS, formatDateTime } from '../utils/format';
+import {
+  calculateAdjustedPrice,
+  isValidAdjustmentPercentage,
+  type PriceRoundStep,
+} from '../utils/priceAdjustment';
 
 interface AdminPanelProps {
   onNotify: (message: string) => void;
@@ -22,6 +28,7 @@ interface AdminPanelProps {
 type AdminTab = 'inventory' | 'register-sale' | 'sales-history';
 
 const ADMIN_SESSION_KEY = 'lc_admin_pin_session';
+const QUICK_PERCENT_PRESETS = [5, 10, 15, 20, -10] as const;
 
 export const AdminPanel: React.FC<AdminPanelProps> = ({ onNotify }) => {
   const { applyProductsSnapshot, refreshInventory } = useInventory();
@@ -39,6 +46,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onNotify }) => {
   // Draft edits per product row: { [id]: { stock: string, price: string } }
   const [edits, setEdits] = useState<Record<string, { stock: string; price: string }>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
+
+  // Bulk percentage price adjustment
+  const [showPriceAdjust, setShowPriceAdjust] = useState(false);
+  const [adjustPercentInput, setAdjustPercentInput] = useState('10');
+  const [adjustBrand, setAdjustBrand] = useState('ALL');
+  const [adjustRoundTo, setAdjustRoundTo] = useState<PriceRoundStep>(1000);
+  const [applyingAdjust, setApplyingAdjust] = useState(false);
 
   // Add new tire form
   const [showAddForm, setShowAddForm] = useState(false);
@@ -249,6 +263,98 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onNotify }) => {
   );
   const totalSoldValue = sales.reduce((sum, sale) => sum + sale.total, 0);
 
+  const brandOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const p of products) {
+      counts.set(p.brand, (counts.get(p.brand) ?? 0) + 1);
+    }
+    return Array.from(counts.entries()).sort(([a], [b]) => a.localeCompare(b, 'es'));
+  }, [products]);
+
+  const parsedAdjustPercent = Number(adjustPercentInput.replace(',', '.'));
+  const isAdjustPercentValid = isValidAdjustmentPercentage(parsedAdjustPercent);
+
+  const priceAdjustPreview = useMemo(() => {
+    const targetBrand = adjustBrand !== 'ALL' ? adjustBrand.toLowerCase() : null;
+    const affected = targetBrand
+      ? products.filter((p) => p.brand.toLowerCase() === targetBrand)
+      : products;
+
+    if (!isAdjustPercentValid || affected.length === 0) {
+      return {
+        affectedCount: affected.length,
+        valid: false,
+        sample: null as null | { label: string; before: number; after: number },
+        currentValue: 0,
+        nextValue: 0,
+        deltaValue: 0,
+      };
+    }
+
+    let currentValue = 0;
+    let nextValue = 0;
+    for (const p of affected) {
+      const units = Math.max(0, p.stock);
+      const nextPrice = calculateAdjustedPrice(p.price, parsedAdjustPercent, adjustRoundTo);
+      currentValue += units * p.price;
+      nextValue += units * nextPrice;
+    }
+
+    const sampleItem = affected.find((p) => p.stock > 0) ?? affected[0];
+    return {
+      affectedCount: affected.length,
+      valid: true,
+      sample: {
+        label: `${sampleItem.brand} ${sampleItem.size}`,
+        before: sampleItem.price,
+        after: calculateAdjustedPrice(sampleItem.price, parsedAdjustPercent, adjustRoundTo),
+      },
+      currentValue,
+      nextValue,
+      deltaValue: nextValue - currentValue,
+    };
+  }, [products, adjustBrand, parsedAdjustPercent, isAdjustPercentValid, adjustRoundTo]);
+
+  const handleApplyPriceAdjustment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!priceAdjustPreview.valid) {
+      onNotify('Ingresá un porcentaje válido distinto de 0 (entre -89% y +500%).');
+      return;
+    }
+
+    const sign = parsedAdjustPercent > 0 ? '+' : '';
+    const scopeText =
+      adjustBrand === 'ALL' ? 'todas las marcas' : `la marca ${adjustBrand}`;
+    const roundText =
+      adjustRoundTo === 1
+        ? 'sin redondeo'
+        : `redondeando al ${formatARS(adjustRoundTo)} más cercano`;
+
+    const confirmed = window.confirm(
+      `¿Aplicar ${sign}${parsedAdjustPercent}% a ${priceAdjustPreview.affectedCount} modelos (${scopeText}), ${roundText}?`
+    );
+    if (!confirmed) return;
+
+    setApplyingAdjust(true);
+    try {
+      const result = await inventoryApi.adjustPricesByPercentage(pin, {
+        percentage: parsedAdjustPercent,
+        brand: adjustBrand,
+        roundTo: adjustRoundTo,
+      });
+      await loadOverview(pin);
+      await refreshInventory();
+      setShowPriceAdjust(false);
+      onNotify(
+        `Precios actualizados (${sign}${parsedAdjustPercent}%) en ${result.updatedCount} modelos.`
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'No se pudieron actualizar los precios.');
+    } finally {
+      setApplyingAdjust(false);
+    }
+  };
+
   if (!authenticated) {
     return (
       <section className="admin-login-card" aria-labelledby="admin-login-title">
@@ -380,16 +486,150 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onNotify }) => {
 
       {activeTab === 'inventory' && (
         <div className="admin-grid">
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <div className="admin-toolbar">
+            <button
+              type="button"
+              className={`btn-secondary ${showPriceAdjust ? 'is-active' : ''}`}
+              onClick={() => {
+                setShowPriceAdjust((v) => !v);
+                setShowAddForm(false);
+              }}
+            >
+              <Percent size={16} aria-hidden="true" />
+              {showPriceAdjust ? 'Cerrar ajuste masivo' : 'Ajustar precios (%)'}
+            </button>
             <button
               type="button"
               className="btn-secondary"
-              onClick={() => setShowAddForm((v) => !v)}
+              onClick={() => {
+                setShowAddForm((v) => !v);
+                setShowPriceAdjust(false);
+              }}
             >
               <Plus size={16} aria-hidden="true" />
               {showAddForm ? 'Cancelar alta' : 'Agregar nuevo neumático'}
             </button>
           </div>
+
+          {showPriceAdjust && (
+            <form className="panel-card" onSubmit={handleApplyPriceAdjustment}>
+              <h2 className="panel-heading">Ajuste masivo de precios por porcentaje</h2>
+
+              <div className="form-grid-3">
+                <div className="field-group">
+                  <label className="field-label" htmlFor="adjust-percent">
+                    Porcentaje (%)
+                  </label>
+                  <input
+                    id="adjust-percent"
+                    type="number"
+                    step="0.5"
+                    min="-89"
+                    max="500"
+                    className="text-input mono"
+                    placeholder="Ej: 10 o -5"
+                    value={adjustPercentInput}
+                    onChange={(e) => setAdjustPercentInput(e.target.value)}
+                    required
+                  />
+                  <div className="pct-presets" aria-label="Porcentajes rápidos">
+                    {QUICK_PERCENT_PRESETS.map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        className={`pct-preset-btn ${
+                          Number(adjustPercentInput.replace(',', '.')) === preset
+                            ? 'is-active'
+                            : ''
+                        }`}
+                        onClick={() => setAdjustPercentInput(String(preset))}
+                      >
+                        {preset > 0 ? `+${preset}%` : `${preset}%`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="field-group">
+                  <label className="field-label" htmlFor="adjust-brand">
+                    Aplicar a
+                  </label>
+                  <select
+                    id="adjust-brand"
+                    className="select-input"
+                    value={adjustBrand}
+                    onChange={(e) => setAdjustBrand(e.target.value)}
+                  >
+                    <option value="ALL">Todo el catálogo ({products.length} modelos)</option>
+                    {brandOptions.map(([brand, count]) => (
+                      <option key={brand} value={brand}>
+                        Solo {brand} ({count} {count === 1 ? 'modelo' : 'modelos'})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="field-group">
+                  <label className="field-label" htmlFor="adjust-round">
+                    Redondeo
+                  </label>
+                  <select
+                    id="adjust-round"
+                    className="select-input"
+                    value={adjustRoundTo}
+                    onChange={(e) => setAdjustRoundTo(Number(e.target.value) as PriceRoundStep)}
+                  >
+                    <option value={1000}>Al $1.000 más cercano</option>
+                    <option value={500}>Al $500 más cercano</option>
+                    <option value={100}>Al $100 más cercano</option>
+                    <option value={1}>Exacto (sin redondeo)</option>
+                  </select>
+                </div>
+              </div>
+
+              {priceAdjustPreview.valid && priceAdjustPreview.sample ? (
+                <div className="adjust-preview-bar">
+                  <div>
+                    <span className="adjust-preview-label">Ejemplo ({priceAdjustPreview.sample.label}): </span>
+                    <span className="mono">{formatARS(priceAdjustPreview.sample.before)}</span>
+                    {' → '}
+                    <strong className="mono">{formatARS(priceAdjustPreview.sample.after)}</strong>
+                  </div>
+                  <div>
+                    <span className="adjust-preview-label">
+                      Valor del stock ({priceAdjustPreview.affectedCount} modelos):{' '}
+                    </span>
+                    <span className="mono">{formatARS(priceAdjustPreview.currentValue)}</span>
+                    {' → '}
+                    <strong className="mono">{formatARS(priceAdjustPreview.nextValue)}</strong>{' '}
+                    <span className="mono adjust-preview-delta">
+                      ({priceAdjustPreview.deltaValue >= 0 ? '+' : ''}
+                      {formatARS(priceAdjustPreview.deltaValue)})
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <p style={{ margin: 'var(--sp-3) 0 0', fontSize: '0.82rem', color: 'var(--err-text)' }}>
+                  Ingresá un porcentaje distinto de 0 (entre -89% y +500%) para ver la vista previa.
+                </p>
+              )}
+
+              <div className="admin-form-actions">
+                <button
+                  type="submit"
+                  className="btn-accent"
+                  disabled={!priceAdjustPreview.valid || applyingAdjust}
+                >
+                  <Percent size={16} aria-hidden="true" />
+                  {applyingAdjust
+                    ? 'Actualizando precios...'
+                    : parsedAdjustPercent < 0
+                      ? `Aplicar descuento (${parsedAdjustPercent}%)`
+                      : `Aplicar aumento (+${isAdjustPercentValid ? parsedAdjustPercent : 0}%)`}
+                </button>
+              </div>
+            </form>
+          )}
 
           {showAddForm && (
             <form className="panel-card" onSubmit={handleCreateProduct}>

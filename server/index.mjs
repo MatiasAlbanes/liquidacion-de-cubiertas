@@ -263,6 +263,46 @@ app.patch('/api/admin/products/:id', requireAdmin, async (req, res) => {
   }
 });
 
+// Admin bulk price adjustment by percentage (all catalog or by brand)
+app.post('/api/admin/prices/adjust', requireAdmin, async (req, res) => {
+  try {
+    const percentage = Number(req.body?.percentage);
+    const brand = typeof req.body?.brand === 'string' ? req.body.brand.trim() : '';
+    const requestedRound = Number(req.body?.roundTo ?? 1000);
+    const roundTo = [1, 100, 500, 1000].includes(requestedRound) ? requestedRound : 1000;
+
+    if (!Number.isFinite(percentage) || percentage === 0 || percentage <= -90 || percentage > 500) {
+      return res.status(400).json({
+        error: 'Ingresá un porcentaje válido distinto de 0 (entre -89% y +500%).',
+      });
+    }
+
+    const result = await mutateStore((db) => {
+      const now = new Date().toISOString();
+      const targetBrand = brand && brand.toUpperCase() !== 'ALL' ? brand.toLowerCase() : null;
+      let updatedCount = 0;
+
+      for (const product of db.products) {
+        if (targetBrand && String(product.brand || '').toLowerCase() !== targetBrand) {
+          continue;
+        }
+        const raw = product.price * (1 + percentage / 100);
+        const rounded = roundTo > 1 ? Math.round(raw / roundTo) * roundTo : Math.round(raw);
+        product.price = Math.max(roundTo > 1 ? roundTo : 1, rounded);
+        product.updatedAt = now;
+        updatedCount += 1;
+      }
+
+      return { updatedCount, products: db.products, updatedAt: now };
+    });
+
+    res.json(result);
+  } catch (error) {
+    console.error('POST /api/admin/prices/adjust error:', error);
+    res.status(500).json({ error: 'No se pudieron actualizar los precios.' });
+  }
+});
+
 // Admin register a confirmed sale -> ONLY place that deducts stock!
 app.post('/api/admin/sales', requireAdmin, async (req, res) => {
   try {
